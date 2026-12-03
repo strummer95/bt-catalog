@@ -42,6 +42,96 @@ function bt_cat_featured() {
     return $out;
 }
 
+/**
+ * Which supplier wins when both carry the same brand and style number.
+ *
+ * S&S won from the start: the SanMar import simply skipped anything S&S
+ * already had. Dillon asked for SanMar to be preferred instead. It is an
+ * option rather than a rewrite because this is a trading decision and it can
+ * change again; nothing in the code assumes either answer.
+ *
+ * This only reaches brands whose style numbers MATCH across the two. The
+ * full-skip denylist (Gildan, Hanes, Bella+Canvas, Next Level, Comfort
+ * Colors, Champion and the rest) exists precisely because SanMar re-codes
+ * them - Gildan G500 against 5000 - so there is nothing to compare and those
+ * brands stay S&S whatever this says.
+ */
+function bt_cat_prefer_supplier() {
+    $p = strtolower(trim((string) get_option('bt_cat_prefer_supplier', 'sanmar')));
+    if ($p !== 'ss' && $p !== 'sanmar') $p = 'sanmar';
+    return apply_filters('bt_cat_prefer_supplier', $p);
+}
+
+/** Normalize a style number for cross-supplier comparison. */
+function bt_cat_style_norm($s) {
+    return strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $s));
+}
+
+/**
+ * Hide the losing copy wherever both suppliers carry the same style.
+ *
+ * One pass over the table, grouped on the normalized style number, with the
+ * same fuzzy brand test the import used (equal, or either contains the
+ * other). The loser is flagged `dup_hidden` and NOT deleted or deactivated:
+ *   - deleting throws away `retail_override`, which is hand-set;
+ *   - `active=0` would drop it out of the nightly S&S reprice (that query
+ *     reads active=1), so its cost would go stale and flipping the
+ *     preference back would show a year-old price.
+ * Hidden rows keep syncing and repricing; they are simply not offered.
+ *
+ * Run after any full import and nightly, because bt_cat_upsert() cannot do
+ * this per row: a new row cannot know whether its opposite number exists yet,
+ * and the two imports do not run together.
+ */
+function bt_cat_apply_supplier_preference() {
+    global $wpdb;
+    $t = bt_cat_table();
+    $prefer = bt_cat_prefer_supplier();
+    $loser  = $prefer === 'sanmar' ? 'ss' : 'sanmar';
+
+    $rows = $wpdb->get_results("SELECT id, supplier, brand, style_no, dup_hidden FROM $t", ARRAY_A);
+    $byNum = array();
+    foreach ((array) $rows as $r) {
+        $num = bt_cat_style_norm($r['style_no']);
+        if ($num === '') continue;
+        $byNum[$num][] = $r;
+    }
+
+    $hide = array(); $show = array();
+    foreach ($byNum as $group) {
+        foreach ($group as $r) {
+            $wanted = 0;
+            if ($r['supplier'] === $loser) {
+                foreach ($group as $other) {
+                    if ($other['supplier'] !== $prefer) continue;
+                    if (bt_cat_brands_match($r['brand'], $other['brand'])) { $wanted = 1; break; }
+                }
+            }
+            if ((int) $r['dup_hidden'] === $wanted) continue;
+            if ($wanted) $hide[] = (int) $r['id']; else $show[] = (int) $r['id'];
+        }
+    }
+
+    foreach (array(array($hide, 1), array($show, 0)) as $job) {
+        list($ids, $val) = $job;
+        foreach (array_chunk($ids, 500) as $chunk) {
+            if (!$chunk) continue;
+            $wpdb->query("UPDATE $t SET dup_hidden=$val WHERE id IN (" . implode(',', array_map('intval', $chunk)) . ")");
+        }
+    }
+    update_option('bt_cat_prefer_applied', array('at' => current_time('mysql'), 'prefer' => $prefer,
+        'hidden' => count($hide), 'shown' => count($show)), false);
+    return array('prefer' => $prefer, 'hidden' => count($hide), 'shown' => count($show));
+}
+
+/** Two brand names refer to the same brand: equal, or either contains the other. */
+function bt_cat_brands_match($a, $b) {
+    $a = bt_cat_brand_norm($a); $b = bt_cat_brand_norm($b);
+    if ($a === '' || $b === '') return true;   // nothing to tell them apart on
+    if ($a === $b) return true;
+    return strpos($a, $b) !== false || strpos($b, $a) !== false;
+}
+
 /** Normalize a brand for fuzzy comparison (Bella+Canvas == bellacanvas). */
 function bt_cat_brand_norm($b) {
     return preg_replace('/[^a-z0-9]/', '', strtolower((string) $b));
@@ -94,7 +184,7 @@ function bt_cat_featured_resolve() {
     // colorway price range from an undefined cost and drop the SS/SM/EG tag.
     $sql  = "SELECT id, supplier, brand, style_no, name, category, colors,
                     cost, sale_cost, retail, retail_override
-             FROM $t WHERE detail_done=1 AND active=1 AND (" . implode(' OR ', $ors) . ")";
+             FROM $t WHERE detail_done=1 AND active=1 AND dup_hidden=0 AND (" . implode(' OR ', $ors) . ")";
     $rows = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
 
     $ordered = array(); $seen = array();
@@ -158,6 +248,7 @@ function bt_cat_install() {
         color_fams VARCHAR(120) NOT NULL DEFAULT '',
         material VARCHAR(16) NOT NULL DEFAULT '',
         active TINYINT(1) NOT NULL DEFAULT 1,
+        dup_hidden TINYINT(1) NOT NULL DEFAULT 0,
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY  (id),
         UNIQUE KEY supplier_style (supplier, supplier_style_id),
@@ -165,6 +256,7 @@ function bt_cat_install() {
         KEY brand (brand),
         KEY category (category),
         KEY active (active),
+        KEY dup_hidden (dup_hidden),
         KEY detail_done (detail_done),
         KEY bucket (bucket),
         KEY aud (aud),

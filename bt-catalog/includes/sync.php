@@ -192,6 +192,10 @@ function bt_cat_sync_batch($n = BT_CAT_BATCH) {
     if ($prog['pending'] === 0 && wp_next_scheduled(BT_CAT_CRON_HOOK)) {
         wp_clear_scheduled_hook(BT_CAT_CRON_HOOK);
         $prog['active'] = false;
+        // A full S&S sync brings in rows SanMar may already cover. Settle which
+        // copy is offered now rather than leaving both on the storefront until
+        // somebody notices (see bt_cat_apply_supplier_preference).
+        if (function_exists('bt_cat_apply_supplier_preference')) bt_cat_apply_supplier_preference();
     }
     $prog['processed'] = $processed;
     return $prog;
@@ -337,6 +341,9 @@ function bt_cat_refresh_batch($n = BT_CAT_BATCH) {
     if (empty($q) && wp_next_scheduled(BT_CAT_REFRESH_HOOK)) {
         wp_clear_scheduled_hook(BT_CAT_REFRESH_HOOK);
         update_option('bt_cat_refresh_last', current_time('mysql'), false);
+        // The nightly refresh can revive a style S&S had dropped, so re-settle
+        // the overlap before flushing the facets that count it.
+        if (function_exists('bt_cat_apply_supplier_preference')) bt_cat_apply_supplier_preference();
         if (function_exists('bt_cat_facets_flush')) bt_cat_facets_flush();
     }
     return array('processed' => $processed, 'pending' => count($q), 'active' => (bool) wp_next_scheduled(BT_CAT_REFRESH_HOOK));

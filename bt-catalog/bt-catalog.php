@@ -3,13 +3,13 @@
 Plugin Name: BT Catalog
 Plugin URI: https://boomerts.com
 Description: Boomer T's unified blank-apparel catalog (S&S Activewear + SanMar + EG-PRO) with quote flow. Pulls live product data into a local cache and renders it via the [bt_catalog] shortcode.
-Version: 0.31.0
+Version: 0.32.0
 Author: Duck and Rabbit Co.
 */
 
 if (!defined('ABSPATH')) exit;
 
-define('BT_CAT_VERSION', '0.31.0');
+define('BT_CAT_VERSION', '0.32.0');
 define('BT_CAT_DIR', plugin_dir_path(__FILE__));
 define('BT_CAT_URL', plugin_dir_url(__FILE__));
 define('BT_CAT_FILE', __FILE__);
@@ -60,6 +60,10 @@ add_action('init', function () {
         // squares rendered as the grey fallback. Derive a hex from each name on
         // the first request after an update, same as the attrs backfill above.
         if (function_exists('bt_cat_colorhex_ensure')) bt_cat_colorhex_ensure();
+        // Which supplier wins an overlapping style is a column the storefront
+        // filters on too, so settle it on the first request after an update
+        // rather than leaving both copies showing until the next full sync.
+        if (function_exists('bt_cat_apply_supplier_preference')) bt_cat_apply_supplier_preference();
         // Pricing semantics changed across recent versions (piecePrice as
         // regular cost, per-SKU sale detection, per-color pricing) — queue a
         // full S&S data refresh once per update so cached rows rebuild

@@ -134,7 +134,10 @@ function bt_cat_price_param($raw) {
 
 function bt_cat_filter_where($p, $skip = '') {
     global $wpdb;
-    $where = array('detail_done=1', 'active=1');
+    // dup_hidden is the losing copy where both suppliers carry the same style
+    // (see bt_cat_apply_supplier_preference). Both the list and the facet
+    // counts come through here, so they cannot disagree about it.
+    $where = array('detail_done=1', 'active=1', 'dup_hidden=0');
     $args  = array();
 
     if ($skip !== 's' && $p['s'] !== '') {

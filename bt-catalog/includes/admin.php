@@ -147,13 +147,13 @@ function bt_cat_admin_page() {
                     $amb = 0; $row = null;
                     if ($f['brand'] !== '') {
                         $row = $wpdb->get_row($wpdb->prepare(
-                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(brand),' ',''),'+',''),'&',''),'-','')=%s AND detail_done=1 AND active=1 LIMIT 1",
+                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(brand),' ',''),'+',''),'&',''),'-','')=%s AND detail_done=1 AND active=1 AND dup_hidden=0 LIMIT 1",
                             $f['style'], bt_cat_brand_norm($f['brand'])), ARRAY_A);
                     } else {
                         $row = $wpdb->get_row($wpdb->prepare(
-                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND detail_done=1 AND active=1 LIMIT 1", $f['style']), ARRAY_A);
+                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND detail_done=1 AND active=1 AND dup_hidden=0 LIMIT 1", $f['style']), ARRAY_A);
                         $amb = (int) $wpdb->get_var($wpdb->prepare(
-                            "SELECT COUNT(DISTINCT brand) FROM $t WHERE style_no=%s AND detail_done=1 AND active=1", $f['style']));
+                            "SELECT COUNT(DISTINCT brand) FROM $t WHERE style_no=%s AND detail_done=1 AND active=1 AND dup_hidden=0", $f['style']));
                     }
                     $feat_rows[] = array('entry' => $f, 'row' => $row, 'amb' => ($amb > 1 ? $amb : 0));
                 }
@@ -196,11 +196,11 @@ function bt_cat_admin_page() {
                 foreach ($pop_list as $f) {
                     if ($f['brand'] !== '') {
                         $row = $wpdb->get_row($wpdb->prepare(
-                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(brand),' ',''),'+',''),'&',''),'-','')=%s AND detail_done=1 AND active=1 LIMIT 1",
+                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(brand),' ',''),'+',''),'&',''),'-','')=%s AND detail_done=1 AND active=1 AND dup_hidden=0 LIMIT 1",
                             $f['style'], bt_cat_brand_norm($f['brand'])), ARRAY_A);
                     } else {
                         $row = $wpdb->get_row($wpdb->prepare(
-                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND detail_done=1 AND active=1 LIMIT 1", $f['style']), ARRAY_A);
+                            "SELECT brand, style_no, name FROM $t WHERE style_no=%s AND detail_done=1 AND active=1 AND dup_hidden=0 LIMIT 1", $f['style']), ARRAY_A);
                     }
                     $pop_rows[] = array('entry' => $f, 'row' => $row);
                 }

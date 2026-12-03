@@ -6,7 +6,7 @@ decoration, send to the quote desk. No checkout. Retail is cost times markup; **
 never exposed to customers**.
 
 - Live: boomerts.com/catalog/ via the `[bt_catalog]` shortcode
-- Current version: **0.29.5**. Constant `BT_CAT_VERSION`, function prefix `bt_cat_`.
+- Current version: **0.32.0**. Constant `BT_CAT_VERSION`, function prefix `bt_cat_`.
 - Repo: `strummer95/bt-catalog`
 
 `HANDOFF.md` in this repo is a long historical record of how each feature was built and why.
@@ -98,14 +98,40 @@ inflate the headline price. EG-PRO is always tier `best` by code rule, not by th
 
 ## The dedup model
 
-S&S and SanMar overlap. Two mechanisms:
+**SanMar is the preferred supplier as of 0.32.0** (`bt_cat_prefer_supplier()`, option
+`bt_cat_prefer_supplier`, filter of the same name, values `sanmar` | `ss`, default `sanmar`).
+Dillon asked for it; it is an option, not a rewrite, because it is a trading decision that can
+change again. Before this, S&S always won: the SanMar import simply refused any style S&S carried.
+
+- `bt_cat_apply_supplier_preference()` in `db.php` is one pass over the table. It groups on the
+  normalized style number (`bt_cat_style_norm`) with a fuzzy brand test (`bt_cat_brands_match`:
+  equal, or either contains the other) and flags the losing copy `dup_hidden = 1`.
+- **The loser is hidden, never deleted and never `active = 0`.** Deleting throws away
+  `retail_override`, which is hand-set. `active = 0` would drop the row out of the nightly S&S
+  reprice (that query reads `active=1`), so its cost would go stale and flipping the preference back
+  would show a year-old price. Hidden rows keep syncing and repricing; they are simply not offered.
+- It cannot run per row in `bt_cat_upsert()`: a new row cannot know whether its opposite number
+  exists yet, and the two imports do not run together. It runs when a full S&S sync drains, when the
+  SanMar queue drains, after the nightly refresh, on the version upgrade, and from the admin button.
+- `dup_hidden=0` is in `bt_cat_filter_where()` so the list and the facet counts agree by
+  construction, and in `bt_cat_featured_resolve()`, the export, and the admin featured/popular
+  lookups. It is deliberately NOT in `pricing.php` (the override editor), so a hidden row can still
+  be priced, nor in `bridge.php`, which answers PresStora by style number.
+- **Flipping the preference is not enough on its own.** Earlier imports refused every overlapping
+  style, so those SanMar rows do not exist and there is nothing to prefer until the SanMar import is
+  re-run (~2 hours at 25/min). The admin page says so in as many words.
+- The brand denylist is checked whichever way the preference points, and is unaffected by it.
+
+Two mechanisms handle the overlap itself:
 
 1. **Full-skip denylist** (`bt_cat_sanmar_denylist`): brands S&S stocks completely and
    SanMar re-codes, so style numbers can't be matched (Gildan G500 vs 5000, Hanes, Jerzees,
    Fruit of the Loom, Bella+Canvas, Next Level, Comfort Colors, Champion, Anvil, American
    Apparel, New Era).
-2. **Per-style dedup** for every other brand: match on brand plus normalized style number
-   against the S&S rows, import only what S&S lacks. Richardson 112 skips, 168 imports.
+2. **Per-style dedup** for every other brand: match on brand plus normalized style number.
+   With SanMar preferred (the default since 0.32.0) the SanMar style is imported either way and
+   the S&S copy is hidden; with S&S preferred the SanMar import skips it outright, as it always
+   did. Richardson 112 overlaps, 168 is SanMar's alone.
 
 The skip list must match **SanMar's** brand spellings, e.g. "Port & Co" not "Port &
 Company". Dedup requires the S&S full sync to be complete, since the index is built from

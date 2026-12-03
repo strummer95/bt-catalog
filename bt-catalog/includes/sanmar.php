@@ -598,10 +598,23 @@ function bt_cat_sanmar_page() {
         $b = bt_cat_sanmar_reprice_batch(25);
         echo '<div class="notice notice-success is-dismissible"><p>Re-pricing ' . (int) $n . ' SanMar styles in the background (~25/min). ' . (int) $b['changed'] . ' changed so far.</p></div>';
     }
+    if (isset($_POST['bt_cat_save_prefer'])) {
+        check_admin_referer('bt_cat_sanmar_import');
+        $want = ($_POST['prefer'] ?? '') === 'ss' ? 'ss' : 'sanmar';
+        update_option('bt_cat_prefer_supplier', $want);
+        $pf = bt_cat_apply_supplier_preference();
+        echo '<div class="notice notice-success is-dismissible"><p>Preferred supplier is now <strong>'
+           . ($want === 'ss' ? 'S&amp;S' : 'SanMar') . '</strong>. '
+           . (int) $pf['hidden'] . ' duplicate(s) hidden, ' . (int) $pf['shown'] . ' brought back.</p></div>';
+    }
     if (isset($_POST['bt_cat_cleanup_sanmar'])) {
         check_admin_referer('bt_cat_sanmar_import');
-        $n = bt_cat_sanmar_cleanup();
-        echo '<div class="notice notice-success is-dismissible"><p>Re-checked imported SanMar items — removed ' . (int) $n . ' that S&amp;S already carries or are on the skip list.</p></div>';
+        $c = bt_cat_sanmar_cleanup();
+        $pf = isset($c['pref']) ? $c['pref'] : array();
+        echo '<div class="notice notice-success is-dismissible"><p>Re-checked imported SanMar items — removed ' . (int) $c['removed'] . ' on the skip list. '
+           . 'Preferred supplier is <strong>' . esc_html(isset($pf['prefer']) && $pf['prefer'] === 'ss' ? 'S&S' : 'SanMar') . '</strong>: '
+           . (int) (isset($pf['hidden']) ? $pf['hidden'] : 0) . ' duplicate(s) hidden, '
+           . (int) (isset($pf['shown']) ? $pf['shown'] : 0) . ' brought back.</p></div>';
     }
 
     $creds = bt_cat_sanmar_creds();
@@ -720,7 +733,24 @@ function bt_cat_sanmar_page() {
         ?>
         <form method="post" style="max-width:900px">
             <?php wp_nonce_field('bt_cat_sanmar_import'); ?>
-            <p class="description"><strong>Step 1 (optional).</strong> The import already skips any SanMar style your S&amp;S catalog has at the same style number, so nothing duplicates and there is no need to list anything here. Use this box only to refuse a brand from SanMar <em>outright</em> — including the styles S&amp;S does not carry. One per line. Leave it empty unless you mean it.</p>
+            <?php $pref = bt_cat_prefer_supplier(); $papp = get_option('bt_cat_prefer_applied', array()); ?>
+            <h2 style="margin-top:4px">Preferred supplier</h2>
+            <p class="description" style="max-width:720px">When both suppliers carry the same brand at the same style number, this decides which one the catalog offers. The other copy is <em>hidden</em>, not deleted — it keeps syncing and re-pricing, so switching back is instant and your price overrides survive.</p>
+            <p>
+                <label style="margin-right:18px"><input type="radio" name="prefer" value="sanmar" <?php checked($pref, 'sanmar'); ?>> <strong>SanMar</strong> wins</label>
+                <label><input type="radio" name="prefer" value="ss" <?php checked($pref, 'ss'); ?>> <strong>S&amp;S</strong> wins</label>
+                <button type="submit" name="bt_cat_save_prefer" value="1" class="button" style="margin-left:12px">Save &amp; apply</button>
+            </p>
+            <?php if (!empty($papp['at'])): ?>
+                <p class="description">Last applied <?php echo esc_html($papp['at']); ?> — <?php echo (int) $papp['hidden']; ?> hidden, <?php echo (int) $papp['shown']; ?> brought back.</p>
+            <?php endif; ?>
+            <?php if ($pref === 'sanmar'): ?>
+                <p class="description" style="max-width:720px;color:#8a6d00"><strong>This only bites once SanMar has the styles.</strong> Earlier imports refused anything S&amp;S already carried, so those SanMar styles are not in the catalog yet and there is nothing to prefer. Run the import in Step 2 below — it will now bring them in, and the preference is applied the moment the run finishes.</p>
+            <?php endif; ?>
+            <p class="description" style="max-width:720px">Brands on the skip list below are not affected either way: SanMar re-codes them (Gildan G500 against 5000), so there is no style number to match on and they stay with S&amp;S.</p>
+
+            <h2 style="margin-top:22px">Skip list</h2>
+            <p class="description"><strong>Step 1 (optional).</strong> Use this box to refuse a brand from SanMar <em>outright</em> — including styles S&amp;S does not carry. One per line. Leave it empty unless you mean it.</p>
             <textarea name="denylist" rows="6" class="large-text code"><?php echo esc_textarea($deny_raw); ?></textarea>
             <p><button type="submit" name="bt_cat_save_denylist" value="1" class="button">Save skip list</button></p>
 
@@ -759,7 +789,8 @@ function bt_cat_sanmar_page() {
                     <tr><td style="width:160px"><strong>Status</strong></td><td><?php echo $running ? '<span style="color:#1a7f37">running…</span>' : ($proc >= $queued ? '<span style="color:#1a7f37">complete</span>' : 'paused'); ?></td></tr>
                     <tr><td><strong>Progress</strong></td><td><?php echo (int) $proc; ?> of <?php echo (int) $queued; ?> styles checked</td></tr>
                     <tr><td><strong>Imported</strong></td><td><?php echo (int) (isset($st['imported']) ? $st['imported'] : 0); ?></td></tr>
-                    <tr><td><strong>Skipped — already in S&amp;S</strong></td><td><?php echo (int) (isset($st['skipped_dup']) ? $st['skipped_dup'] : 0); ?> <span style="font-size:11px;color:#888">(same style S&amp;S already carries)</span></td></tr>
+                    <tr><td><strong>Skipped — already in S&amp;S</strong></td><td><?php echo (int) (isset($st['skipped_dup']) ? $st['skipped_dup'] : 0); ?> <span style="font-size:11px;color:#888">(only when S&amp;S is the preferred supplier)</span></td></tr>
+                    <?php if (isset($st['pref_hidden'])): ?><tr><td><strong>Duplicates hidden</strong></td><td><?php echo (int) $st['pref_hidden']; ?> <span style="font-size:11px;color:#888">(the <?php echo esc_html($st['pref'] === 'ss' ? 'SanMar' : 'S&amp;S'); ?> copy, kept but not offered)</span></td></tr><?php endif; ?>
                     <tr><td><strong>Skipped — brand on skip list</strong></td><td><?php echo (int) (isset($st['skipped_brand']) ? $st['skipped_brand'] : 0); ?></td></tr>
                     <tr><td><strong>Errors</strong></td><td><?php echo (int) (isset($st['errors']) ? $st['errors'] : 0); ?><?php echo !empty($st['last_error']) ? ' <span style="font-size:11px;color:#888">(last: ' . esc_html($st['last_error']) . ')</span>' : ''; ?></td></tr>
                 </table>
@@ -892,7 +923,9 @@ function bt_cat_sanmar_is_shared($brand) {
 
 /** Normalize a style number for cross-supplier comparison. */
 function bt_cat_sanmar_numnorm($s) {
-    return strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $s));
+    return function_exists('bt_cat_style_norm')
+        ? bt_cat_style_norm($s)
+        : strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $s));
 }
 
 /** Build an index of S&S styles already in the catalog: numnorm => set of brand_norms. */
@@ -927,12 +960,24 @@ function bt_cat_sanmar_ss_has($brand, $style) {
     return false;
 }
 
-/** Import one style: get product first, skip if S&S carries the brand, else add media+pricing and upsert. */
+/**
+ * Import one style: product first, then media + pricing, then upsert.
+ *
+ * A style S&S also carries is only skipped when S&S is the preferred
+ * supplier. With SanMar preferred it is imported, and
+ * bt_cat_apply_supplier_preference() hides the S&S copy once the run ends -
+ * the SanMar row has to exist before anything can be hidden in its favour.
+ * The brand denylist is checked whichever way round the preference is: those
+ * brands are re-coded by SanMar and cannot be matched on style number at all,
+ * so importing them would duplicate rather than replace.
+ */
 function bt_cat_sanmar_import_one($style) {
     $prod = bt_cat_sanmar_product($style);
     if (empty($prod['ok'])) return array('status' => 'error', 'msg' => isset($prod['error']) ? $prod['error'] : 'product failed');
     if (bt_cat_sanmar_is_shared($prod['brand'])) return array('status' => 'skipped', 'reason' => 'brand', 'brand' => $prod['brand']);
-    if (bt_cat_sanmar_ss_has($prod['brand'], $style)) return array('status' => 'skipped', 'reason' => 'dup', 'brand' => $prod['brand']);
+    if (bt_cat_prefer_supplier() !== 'sanmar' && bt_cat_sanmar_ss_has($prod['brand'], $style)) {
+        return array('status' => 'skipped', 'reason' => 'dup', 'brand' => $prod['brand']);
+    }
 
     // Keeper — now pull images + pricing.
     $media = bt_cat_sanmar_media($style);
@@ -963,19 +1008,31 @@ function bt_cat_sanmar_import_one($style) {
     return array('status' => 'imported', 'brand' => $prod['brand'], 'colors' => count($colors), 'cost' => $cost);
 }
 
-/** Re-apply skip + dedup rules to already-imported SanMar rows; delete ones that now fail. */
+/**
+ * Re-apply the rules to already-imported SanMar rows.
+ *
+ * A brand on the denylist is still DELETED: it was never meant to be here,
+ * SanMar re-codes it so it can never be matched against the S&S copy, and
+ * leaving it would duplicate the brand on the storefront.
+ *
+ * An overlap with S&S is no longer deleted. Which of the two is offered is
+ * the supplier preference, and that is applied here by flagging rather than
+ * by throwing a row away - so the decision can be reversed without a
+ * two-hour re-import.
+ */
 function bt_cat_sanmar_cleanup() {
     global $wpdb;
     $t = bt_cat_table();
     $rows = $wpdb->get_results("SELECT id, supplier_style_id, brand FROM $t WHERE supplier='sanmar'", ARRAY_A);
     $removed = 0;
     foreach ((array) $rows as $r) {
-        if (bt_cat_sanmar_is_shared($r['brand']) || bt_cat_sanmar_ss_has($r['brand'], $r['supplier_style_id'])) {
+        if (bt_cat_sanmar_is_shared($r['brand'])) {
             $wpdb->delete($t, array('id' => $r['id']));
             $removed++;
         }
     }
-    return $removed;
+    $pref = function_exists('bt_cat_apply_supplier_preference') ? bt_cat_apply_supplier_preference() : array();
+    return array('removed' => $removed, 'pref' => $pref);
 }
 
 function bt_cat_sanmar_stats() {
@@ -1050,6 +1107,17 @@ function bt_cat_sanmar_run_batch($n = 20) {
     update_option('bt_cat_sanmar_pos', $pos, false);
     $stats['total']   = $total;
     $stats['running'] = ($pos < $total);
+    // The queue has just drained: every SanMar row that is ever going to exist
+    // now does, so this is the moment to settle which copy of an overlapping
+    // style the storefront offers. Doing it per import would be wrong as well
+    // as slow - the S&S copy cannot be hidden before its SanMar opposite
+    // number has been written.
+    if (!$stats['running'] && $total > 0 && function_exists('bt_cat_apply_supplier_preference')) {
+        $pf = bt_cat_apply_supplier_preference();
+        $stats['pref_hidden'] = (int) $pf['hidden'];
+        $stats['pref_shown']  = (int) $pf['shown'];
+        $stats['pref']        = $pf['prefer'];
+    }
     update_option('bt_cat_sanmar_stats', wp_json_encode($stats), false);
     return $stats;
 }

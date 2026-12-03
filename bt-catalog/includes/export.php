@@ -53,14 +53,14 @@ function bt_cat_export_handler(WP_REST_Request $req) {
     if ($per > 250) $per = 250;
     $offset = ($page - 1) * $per;
 
-    $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM $t WHERE detail_done=1");
+    $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM $t WHERE detail_done=1 AND dup_hidden=0");
     $pages = max(1, (int) ceil($total / $per));
 
     $rows = $wpdb->get_results($wpdb->prepare(
         "SELECT supplier, supplier_style_id, style_no, brand, name, category,
                 description, specs, colors, sizes, cost, sale_cost,
                 retail, retail_override, tier, perf, active, updated_at
-         FROM $t WHERE detail_done=1
+         FROM $t WHERE detail_done=1 AND dup_hidden=0
          ORDER BY id ASC LIMIT %d OFFSET %d",
         $per, $offset
     ), ARRAY_A);
@@ -132,7 +132,7 @@ function bt_cat_export_page() {
 
     $key      = bt_cat_export_key();
     $endpoint = rest_url('boomerts/v1/catalog/export') . '?key=' . rawurlencode($key);
-    $counts   = $wpdb->get_results("SELECT supplier, COUNT(*) c FROM $t WHERE detail_done=1 GROUP BY supplier ORDER BY supplier", ARRAY_A);
+    $counts   = $wpdb->get_results("SELECT supplier, COUNT(*) c FROM $t WHERE detail_done=1 AND dup_hidden=0 GROUP BY supplier ORDER BY supplier", ARRAY_A);
     $total    = 0;
     foreach ((array) $counts as $c) $total += (int) $c['c'];
 
