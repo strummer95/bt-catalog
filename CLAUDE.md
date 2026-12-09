@@ -36,11 +36,24 @@ declared the old version, causing an update loop").
 3. `version` in `manifest.json`
 4. The version inside the zip
 
+Run `php tests/release.test.php` before you commit. It checks all four spots agree, that
+both zips exist and declare the right version inside, that `download_url` is the versioned
+raw URL, and that the manifest still parses.
+
+**`changelog` in `manifest.json` is ONE HTML STRING, not a list.** The 0.32.0 release
+prepended an entry to it as though it were a list, which exploded the whole history into
+13,190 single-character entries and took the file from 14 KB to 120 KB. The version and the
+download URL were still right, so the update itself worked and nothing looked wrong until
+somebody opened the Updates panel. Prepend with string concatenation:
+`m['changelog'] = new_entry + m['changelog']`. The release test fails on that shape.
+bt-portal and bt-halftoner were hit by the same mistake on the same day.
+
 Steps:
 
 1. Edit files under `bt-catalog/`.
 2. Bump the header `Version:` and `BT_CAT_VERSION` together.
-3. `node --check` all touched JS. No PHP binary in the container, so brace-audit PHP by hand.
+3. `node --check` all touched JS and `php -l` all touched PHP. The container does now
+   carry PHP 8.4, so lint rather than brace-auditing by hand.
 4. Build `bt-catalog-X.Y.Z.zip` and plain `bt-catalog.zip` at the repo root. Zip the
    `bt-catalog/` folder itself, excluding `.DS_Store`.
 5. Update `manifest.json`: version, `download_url` at the **versioned** raw URL, changelog.
