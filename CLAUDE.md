@@ -74,6 +74,17 @@ round.
 is the last thing on the plugin's own top-level admin page. Never a separate Updates
 submenu. BT Transfers was the one exception until 0.7.5 and it is not coming back.
 
+**`updater.php`'s `bt_cat_update_info()` renders `changelog` through `bt_cat_changelog_html()`
+(0.32.1), never hands it to `$o->sections['changelog']` directly.** `manifest.json`'s
+`changelog` is one HTML string (see the release-test rule above) and the helper passes a
+string straight through unchanged, so today this is a no-op. It also understands a
+version-keyed `[{"version", "date", "notes": [...]}]` array shape, rendering each
+well-formed entry to HTML and silently skipping anything that is not `{version, notes[]}` —
+belt-and-suspenders against the 0.32.0 class of bug (a stray array landing in `changelog`
+once exploded into ~13k single-character entries; bt-portal was hit by the same root cause
+the same day), so a malformed or mis-shaped `changelog` degrades the "View version details"
+popup instead of crashing the update check.
+
 ## Suppliers
 
 **S&S Activewear** (`ingest.php`, `ss-admin.php`). Base `https://api.ssactivewear.com/V2/`,
