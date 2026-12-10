@@ -75,14 +75,17 @@ function bt_cat_force_update_check() {
 }
 
 /**
- * manifest.json's `changelog` has been a version-keyed array of
- * {version, date, notes[]} since 0.32.0 (it was one HTML string before that).
- * WordPress's "View version details" screen wants one HTML string, so render
- * whichever shape the manifest has. Any entry that is not a {version, notes}
- * array is skipped rather than crashing the update check (manifest.json's own
- * changelog array once picked up ~13k stray leftover single-character
- * entries from a botched 0.32.0 edit -- see bt-portal's identical bug, same
- * shared release process).
+ * manifest.json's `changelog` is one HTML string (see CLAUDE.md's release-test
+ * rule) -- passed straight through unchanged. This also tolerates a
+ * version-keyed array of {version, date, notes[]} if one is ever produced
+ * again, rendering each well-formed entry to HTML for WordPress's "View
+ * version details" screen. Any entry that is not a {version, notes} array is
+ * skipped rather than crashing the update check: manifest.json's changelog
+ * once picked up ~13k stray leftover single-character entries from a botched
+ * 0.32.0 edit that treated the HTML string as a list -- see bt-portal's
+ * identical bug, same shared release process. tests/release.test.php now
+ * guards manifest.json's shape directly; this function is the second layer,
+ * covering whatever bt_cat_update_info() is actually handed at runtime.
  */
 function bt_cat_changelog_html($changelog) {
     if (is_string($changelog)) return $changelog;

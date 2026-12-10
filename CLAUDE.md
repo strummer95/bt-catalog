@@ -36,11 +36,24 @@ declared the old version, causing an update loop").
 3. `version` in `manifest.json`
 4. The version inside the zip
 
+Run `php tests/release.test.php` before you commit. It checks all four spots agree, that
+both zips exist and declare the right version inside, that `download_url` is the versioned
+raw URL, and that the manifest still parses.
+
+**`changelog` in `manifest.json` is ONE HTML STRING, not a list.** The 0.32.0 release
+prepended an entry to it as though it were a list, which exploded the whole history into
+13,190 single-character entries and took the file from 14 KB to 120 KB. The version and the
+download URL were still right, so the update itself worked and nothing looked wrong until
+somebody opened the Updates panel. Prepend with string concatenation:
+`m['changelog'] = new_entry + m['changelog']`. The release test fails on that shape.
+bt-portal and bt-halftoner were hit by the same mistake on the same day.
+
 Steps:
 
 1. Edit files under `bt-catalog/`.
 2. Bump the header `Version:` and `BT_CAT_VERSION` together.
-3. `node --check` all touched JS. No PHP binary in the container, so brace-audit PHP by hand.
+3. `node --check` all touched JS and `php -l` all touched PHP. The container does now
+   carry PHP 8.4, so lint rather than brace-auditing by hand.
 4. Build `bt-catalog-X.Y.Z.zip` and plain `bt-catalog.zip` at the repo root. Zip the
    `bt-catalog/` folder itself, excluding `.DS_Store`.
 5. Update `manifest.json`: version, `download_url` at the **versioned** raw URL, changelog.
@@ -61,16 +74,16 @@ round.
 is the last thing on the plugin's own top-level admin page. Never a separate Updates
 submenu. BT Transfers was the one exception until 0.7.5 and it is not coming back.
 
-**manifest.json's changelog is a version-keyed array of objects, not HTML (0.32.1).** Each
-entry is `{"version": "X.Y.Z", "date": "YYYY-MM-DD", "notes": ["...", "..."]}`, newest first.
-`updater.php`'s `bt_cat_changelog_html()` renders it to HTML for WordPress's "View version
-details" screen — call that, never hand `$info['changelog']` straight to
-`$o->sections['changelog']`, or WordPress gets an array where it expects a string. It skips
-anything that is not a well-formed `{version, notes[]}` entry, which is also why a stray
-malformed entry degrades quietly instead of breaking the whole popup — the 0.32.0 release
-once appended ~13k single-character entries this way (a str_split-shaped bug, not
-reproduced here, same root cause as bt-portal's identical issue) and `bt_cat_changelog_html()`
-filters those out rather than trying to render them.
+**`updater.php`'s `bt_cat_update_info()` renders `changelog` through `bt_cat_changelog_html()`
+(0.32.1), never hands it to `$o->sections['changelog']` directly.** `manifest.json`'s
+`changelog` is one HTML string (see the release-test rule above) and the helper passes a
+string straight through unchanged, so today this is a no-op. It also understands a
+version-keyed `[{"version", "date", "notes": [...]}]` array shape, rendering each
+well-formed entry to HTML and silently skipping anything that is not `{version, notes[]}` —
+belt-and-suspenders against the 0.32.0 class of bug (a stray array landing in `changelog`
+once exploded into ~13k single-character entries; bt-portal was hit by the same root cause
+the same day), so a malformed or mis-shaped `changelog` degrades the "View version details"
+popup instead of crashing the update check.
 
 ## Suppliers
 
