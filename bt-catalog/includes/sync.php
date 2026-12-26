@@ -313,6 +313,7 @@ function bt_cat_refresh_batch($n = BT_CAT_BATCH) {
             }
             continue;   // hard failure: skip; the existing cached row stays live
         }
+        if ($red['cost'] <= 0) continue;   // an answer with no price must not write $0 over the cached row
         $specs = array();
         if ($red['weight'] !== null) $specs[] = array('Weight', $red['weight'] . ' oz');
         $fields = array(
