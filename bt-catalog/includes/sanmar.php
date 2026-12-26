@@ -431,13 +431,16 @@ function bt_cat_sanmar_reprice_batch($n = 25) {
         if (empty($pr['ok']) || (float) $pr['cost'] <= 0) continue;   // keep the stored price on a failed call
         $cost = round((float) $pr['cost'], 2);
         if (abs($cost - (float) $row['cost']) < 0.005) continue;
-        $wpdb->update($t, array('cost' => $cost, 'retail' => bt_cat_autoprice($cost), 'updated_at' => current_time('mysql')), array('id' => $row['id']));
+        // detail_done=1 also releases a style imported without a price.
+        $wpdb->update($t, array('cost' => $cost, 'retail' => bt_cat_autoprice($cost), 'detail_done' => 1, 'updated_at' => current_time('mysql')), array('id' => $row['id']));
         $changed++;
     }
     update_option('bt_cat_sanmar_reprice_ids', array_values($q), false);
     update_option('bt_cat_sanmar_reprice_changed', $changed, false);
     if (empty($q)) {
         update_option('bt_cat_sanmar_reprice_last', current_time('mysql') . ' (' . $changed . ' changed)', false);
+        // A newly released style may now replace its S&S copy.
+        if (function_exists('bt_cat_apply_supplier_preference')) bt_cat_apply_supplier_preference();
         if (function_exists('bt_cat_facets_flush')) bt_cat_facets_flush();
     }
     return array('pending' => count($q), 'changed' => $changed);
@@ -961,6 +964,32 @@ function bt_cat_sanmar_ss_has($brand, $style) {
 }
 
 /**
+ * What to write when a pricing or media call fails on import.
+ *
+ * $old is the stored row (cost, colors) or null for a new style. A failed call
+ * keeps the stored value instead of writing $0 or blank photos over it. A style
+ * with no price at all is written as detail_done=3, which no storefront query
+ * matches; the re-price sets it to 1 once SanMar returns a price.
+ */
+function bt_cat_sanmar_keep_stored($old, $cost, $colors, $media_ok) {
+    $cost = (float) $cost;
+    if ($cost <= 0 && $old && (float) $old['cost'] > 0) $cost = (float) $old['cost'];
+
+    if (!$media_ok && $old) {
+        $was = array();
+        foreach ((array) json_decode((string) $old['colors'], true) as $c) {
+            if (isset($c['name'])) $was[$c['name']] = $c;
+        }
+        foreach ($colors as $i => $c) {
+            foreach (array('img', 'swatch') as $k) {
+                if ($c[$k] === '' && !empty($was[$c['name']][$k])) $colors[$i][$k] = $was[$c['name']][$k];
+            }
+        }
+    }
+    return array('cost' => $cost, 'colors' => $colors, 'detail_done' => $cost > 0 ? 1 : 3);
+}
+
+/**
  * Import one style: product first, then media + pricing, then upsert.
  *
  * A style S&S also carries is only skipped when S&S is the preferred
@@ -997,13 +1026,17 @@ function bt_cat_sanmar_import_one($style) {
             'swatch' => isset($swatches[$cn]) ? $swatches[$cn] : '',
         );
     }
-    $cost = (!empty($price['ok'])) ? $price['cost'] : 0;
+    global $wpdb;
+    $old = $wpdb->get_row($wpdb->prepare("SELECT cost, colors FROM " . bt_cat_table() . " WHERE supplier='sanmar' AND supplier_style_id=%s", $style), ARRAY_A);
+    $keep = bt_cat_sanmar_keep_stored($old, (!empty($price['ok'])) ? $price['cost'] : 0, $colors, !empty($media['ok']));
+    $cost = $keep['cost'];
+    $colors = $keep['colors'];
     bt_cat_upsert(array(
         'supplier' => 'sanmar', 'supplier_style_id' => $style, 'style_no' => $style,
         'brand' => $prod['brand'], 'name' => $prod['name'], 'category' => $prod['category'], 'description' => $prod['desc'],
         'specs' => wp_json_encode(array()), 'colors' => wp_json_encode($colors), 'sizes' => implode(',', $prod['sizes']),
         'cost' => $cost, 'sale_cost' => 0, 'retail' => function_exists('bt_cat_autoprice') ? bt_cat_autoprice($cost) : round($cost * 2, 2),
-        'detail_done' => 1, 'active' => 1,
+        'detail_done' => $keep['detail_done'], 'active' => 1,
     ));
     return array('status' => 'imported', 'brand' => $prod['brand'], 'colors' => count($colors), 'cost' => $cost);
 }

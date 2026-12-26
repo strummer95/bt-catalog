@@ -89,7 +89,7 @@ function bt_cat_apply_supplier_preference() {
     $prefer = bt_cat_prefer_supplier();
     $loser  = $prefer === 'sanmar' ? 'ss' : 'sanmar';
 
-    $rows = $wpdb->get_results("SELECT id, supplier, brand, style_no, dup_hidden FROM $t", ARRAY_A);
+    $rows = $wpdb->get_results("SELECT id, supplier, brand, style_no, dup_hidden, detail_done FROM $t", ARRAY_A);
     $byNum = array();
     foreach ((array) $rows as $r) {
         $num = bt_cat_style_norm($r['style_no']);
@@ -104,6 +104,8 @@ function bt_cat_apply_supplier_preference() {
             if ($r['supplier'] === $loser) {
                 foreach ($group as $other) {
                     if ($other['supplier'] !== $prefer) continue;
+                    // A copy that is not on the storefront cannot stand in for this one.
+                    if ((int) $other['detail_done'] !== 1) continue;
                     if (bt_cat_brands_match($r['brand'], $other['brand'])) { $wanted = 1; break; }
                 }
             }
